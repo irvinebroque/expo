@@ -78,6 +78,7 @@ exceptions:
   - '.*CLAUDE\.md.*'
   - '.*Claude Code.*'
   - '.*Clerk.*'
+  - '.*Cloudflare Workers.*'
   - '.*CMake.*'
   - '.*CNG.*'
   - '.*CocoaPods.*'

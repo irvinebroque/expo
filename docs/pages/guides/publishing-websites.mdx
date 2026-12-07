@@ -209,6 +209,97 @@ You'll now see a URL that you can use to view your project online. Paste that UR
 
 </Step>
 
+### Cloudflare Workers
+
+[Cloudflare Workers](https://developers.cloudflare.com/workers/static-assets/) serves static assets and single-page applications from Cloudflare's global network.
+
+#### Manual deployment
+
+<Step label="1">
+
+Install the [Cloudflare CLI (`cf`)](https://developers.cloudflare.com/cf/) globally (requires Node.js):
+
+<Terminal
+  cmd={{
+    npm: ['$ npm install --global cf'],
+    yarn: ['$ yarn global add cf'],
+    pnpm: ['$ pnpm add --global cf'],
+  }}
+/>
+
+Sign in to your Cloudflare account:
+
+<Terminal cmd={['$ cf auth login']} />
+
+</Step>
+
+<Step label="2">
+
+Export your web app to the **dist** directory:
+
+<Terminal
+  cmd={{
+    npm: ['$ npx expo export --platform web'],
+    yarn: ['$ yarn expo export --platform web'],
+    pnpm: ['$ pnpm expo export --platform web'],
+    bun: ['$ bun expo export --platform web'],
+  }}
+/>
+
+Initialize Cloudflare Workers for the project. `cf init .` detects the exported **dist** directory, generates [**cloudflare.config.ts**](https://developers.cloudflare.com/cf/projects/cloudflare-config/), and adds `dev`, `build`, and `deploy` scripts:
+
+<Terminal cmd={['$ cf init .']} />
+
+For [static rendering](/router/web/static-rendering) (`web.output: "static"`), you can also skip `cf init .` and deploy **dist** directly with `cf deploy ./dist`.
+
+> **Note:** Expo outputs **dist/+not-found.html** rather than **dist/404.html**. With `web.output: "static"`, unmatched routes return Cloudflare's default `404` response unless you add a **404.html** file in **public**.
+
+</Step>
+
+<Step label="3">
+
+Configure fallback routing for single-page applications.
+
+> If your app uses [static rendering](/router/web/static-rendering), then you can skip this step.
+
+When using `web.output: "single"`, Expo outputs a single **dist/index.html** file. Update the generated [**cloudflare.config.ts**](https://developers.cloudflare.com/cf/projects/cloudflare-config/) file to serve **index.html** for unmatched navigation requests:
+
+```ts cloudflare.config.ts
+import { defineConfig } from 'cf/config';
+
+export default defineConfig({
+  worker: {
+    name: 'my-app',
+    compatibilityDate: '2026-11-27',
+    assets: {
+      notFoundHandling: 'single-page-application',
+    },
+  },
+});
+```
+
+If your project uses ES modules, set `"type": "module"` in **package.json** so Node.js loads **cloudflare.config.ts** without warnings. Ensure **.cloudflare/** is listed in **.gitignore**.
+
+</Step>
+
+<Step label="4">
+
+Preview the exported app locally with `cf dev`, then deploy to Cloudflare Workers:
+
+<Terminal cmd={['$ cf deploy']} />
+
+You can also pass the exported directory directly with `cf deploy ./dist`. Whenever you update your app, re-run `npx expo export --platform web` before deploying.
+
+</Step>
+
+#### Continuous delivery
+
+Connect a GitHub or GitLab repository to [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) to deploy on every push and generate preview URLs for pull requests:
+
+- Open the [Cloudflare dashboard](https://dash.cloudflare.com/) and create a Worker from your Git repository.
+- Set the build command to `npx expo export --platform web`.
+- Set the deploy command to `npx cf deploy` (or `npx cf deploy ./dist` if you did not commit **cloudflare.config.ts**).
+
 ### AWS Amplify Console
 
 The [AWS Amplify Console](https://console.amplify.aws) provides a Git-based workflow for continuously deploying and hosting full-stack serverless web apps. Amplify deploys your PWA from a repository instead of from your computer. In this guide, we'll use a GitHub repository. Before starting, [create a new repo on GitHub](https://github.com/new).
