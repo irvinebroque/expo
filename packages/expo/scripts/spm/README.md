@@ -82,9 +82,13 @@ in `headers/xcframeworks`. The plugin wraps them in a generated
 adds the app target build phase "Build ExpoModulesJSI". Before the app's sources
 compile, the phase finds the installed `expo-modules-jsi` and runs its
 `apple/scripts/build-swiftpm-app-phase.sh`, which builds the framework into the
-build folder, then copies it to where the app links and embeds it. When the
-headers carry an `expo-package.json` version stamp, sync fails if that version differs
-from the installed `expo-modules-jsi` or from the copy the phase builds.
+build folder, then copies it to where the app links and embeds it. Prebuild
+copies the phase to framework targets, such as the expo-brownfield framework.
+There, the phase only copies the framework to where the target links it: the App
+Store rejects a framework inside another framework, so the host app embeds
+ExpoModulesJSI. When the headers carry an `expo-package.json` version stamp, sync
+fails if that version differs from the installed `expo-modules-jsi` or from the
+copy the phase builds.
 
 ## Modules built from their checked-in Package.swift
 
@@ -94,14 +98,15 @@ The plugin decides each module in this order:
    the app lists it in `buildFromSource`.
 2. Otherwise, when its `Package.swift` depends on the `ExpoModulesCoreHeaders`,
    `ExpoModulesWorkletsHeaders`, `ExpoUIHeaders`, `EASClientHeaders`,
-   `EXUpdatesInterfaceHeaders`, `EXManifestsHeaders` or
-   `EXStructuredHeadersHeaders` product, the plugin builds it from that manifest
-   as it stands. The manifest compiles against the headers xcframework of each
-   product it depends on, and of each product those depend on.
-   `ExpoModulesWorkletsHeaders`, `ExpoUIHeaders`, `EASClientHeaders`,
-   `EXUpdatesInterfaceHeaders` and `EXManifestsHeaders` depend on
-   `ExpoModulesCoreHeaders`, and `ExpoUIHeaders` also depends on
-   `ExpoModulesWorkletsHeaders`. `EXStructuredHeadersHeaders` depends on no
+   `EXUpdatesInterfaceHeaders`, `EXManifestsHeaders`,
+   `ExpoStructuredHeadersHeaders` or `ExpoMediaSessionHeaders` product, the
+   plugin builds it from that manifest as it stands. The manifest compiles
+   against the headers xcframework of each product it depends on, and of each
+   product those depend on. `ExpoModulesWorkletsHeaders`, `ExpoUIHeaders`,
+   `EASClientHeaders`, `EXUpdatesInterfaceHeaders`, `EXManifestsHeaders` and
+   `ExpoMediaSessionHeaders` depend on `ExpoModulesCoreHeaders`, and
+   `ExpoUIHeaders` also depends on `ExpoModulesWorkletsHeaders`.
+   `ExpoStructuredHeadersHeaders` depends on no
    other headers product. `ExpoModulesCoreHeaders` brings the
    `ExpoModulesJSIHeaders` xcframework along. `ExpoModulesCoreHeaders`
    depends on the `expo-modules-macros` package, so SwiftPM builds the Expo macro
@@ -140,9 +145,8 @@ names each such module and its entry.
 
 A module's `spm.config.json` can patch the `Package.swift` of a third-party
 package with `manifestPatches` on an `spmPackages` entry. Each patch is a
-literal find and replace of the first occurrence. Example: expo-image adds
-`arm/cpu.c` back to `libdav1d-Xcode`, because the upstream manifest leaves out
-all of `dav1d/src/arm`.
+literal find and replace of the first occurrence. No module uses
+`manifestPatches` at present.
 
 The plugin applies these patches at sync time, because Xcode resolves packages
 before any build phase runs. For each entry with patches and an `exact`
@@ -185,8 +189,7 @@ these three rules, in this order:
      `packages/expo-camera/spm.config.json`.
    - **`autolinkWhen` and `variants` on an `spmPackages` entry.** Use them to
      leave out a whole Swift package, or to swap it for a build with other
-     patches. Example: when `expo-image.disable-libdav1d` is `"true"`,
-     expo-image leaves out `libdav1d` and links a `libavif` with no codecs.
+     patches. No module uses this carrier at present.
    - **A debug-only prebuilt pair.** Use it for code that must not ship in
      Release. The Debug flavor is the real framework. The Release flavor is an
      empty framework with the same headers and Swift module files. Example: the
@@ -275,14 +278,20 @@ Every `autolinkWhen` switch and every rule 3 switch has a key in
 `ios/Podfile.properties.json`. Read the key through `readPodfileProperties` in
 `app-target.js`, so CocoaPods and SwiftPM give the same result. A debug-only
 pair has no key, because the build configuration picks its flavor. Some
-switches also have an environment variable. The order between the key and the
-variable is not decided yet. On `main`, the code does not agree:
+switches also have an environment variable:
 
-- The template Podfile lets the `EXPO_USE_PRECOMPILED_MODULES` key value
-  `"false"` win over the variable, because EAS Build exports that variable. For
-  `EX_DEV_CLIENT_NETWORK_INSPECTOR`, the same Podfile lets the variable win.
-- `ExpoImage.podspec` lets the `expo-image.disable-libdav1d` key win over
-  `EXPO_IMAGE_DISABLE_LIBDAV1D`.
+- For precompiled modules, `precompiledModulesOffBy` in `plugin.js` follows the
+  template Podfile. An `EXPO_USE_PRECOMPILED_MODULES` key of `"false"` wins,
+  because EAS Build exports that variable. Otherwise, a variable that is set
+  and is not `1` turns precompiled modules off.
+
+For the other switches, the order is not decided yet. On `main`, the CocoaPods
+code is not consistent:
+
+- For `EX_DEV_CLIENT_NETWORK_INSPECTOR`, the template Podfile lets the variable
+  win.
+- `ExpoImage.podspec` lets the `expo-image.enable-libdav1d` key win over
+  `EXPO_IMAGE_ENABLE_LIBDAV1D`.
 - `EXUpdates.podspec` lets a variable only turn a switch on. When the variable
   is `1`, the key does not count.
 
@@ -333,10 +342,9 @@ The plugin does not follow the rules everywhere yet. This list is not complete:
   checked-in `packages/expo-location/Package.swift` sets no define. So with
   `motionUsagePermission: false`, a SwiftPM build keeps the CoreMotion code,
   but the config plugin removes `NSMotionUsageDescription`.
-- `readPodfileProperties` reads no environment variable.
-- The plugin reads the `expo-image.disable-libdav1d` key, but not the
-  `EXPO_IMAGE_DISABLE_LIBDAV1D` environment variable. CocoaPods reads both, so
-  that variable has no effect with SwiftPM.
+- The plugin reads neither the `expo-image.enable-libdav1d` key nor the
+  `EXPO_IMAGE_ENABLE_LIBDAV1D` environment variable. CocoaPods reads both to
+  link `libdav1d`, which a SwiftPM build of expo-image does not include.
 - The log-box switches (`EXPO_UNSTABLE_LOG_BOX`, `EXPO_DEVELOP_LOG_BOX`, and
   `EXPO_DEBUG_LOG_BOX`) have no `Podfile.properties.json` key. They are podspec
   compiler flags with no SwiftPM carrier, so a SwiftPM build leaves the log box
@@ -458,6 +466,17 @@ warns. For other companions that a Podfile property gates, a precompiled
 module fails the sync when the property turns the companion on and the plugin
 cannot link the companion from its own XCFramework.
 
+`ExpoLogBoxSettings` holds the defines `ExpoLogBox.podspec` sets. Each is on
+when its variable is `1` or `true`, in any case:
+
+- `enabled`: `EXPO_UNSTABLE_LOG_BOX`. It is also C macro `EXPO_UNSTABLE_LOG_BOX`,
+  which `ExpoRedBoxSwap.mm` reads under CocoaPods and SwiftPM.
+- `develop`: `EXPO_DEVELOP_LOG_BOX`.
+- `debug`: `EXPO_DEBUG_LOG_BOX`.
+
+`@expo/log-box` is scoped, so the plugin links it at `direct/@expo/log-box`, and
+its manifest names the package `../../ExpoLogBoxSettings`.
+
 ## expo-updates build phase
 
 When `expo-updates` is autolinked, the plugin adds the app target build phase
@@ -475,6 +494,24 @@ To turn the phase off, set `"expo.updates.createUpdatesResources": "false"` in
 `ios/Podfile.properties.json`. CocoaPods reads the same key. When the key is
 absent, CocoaPods falls back to the Podfile global
 `$expo_updates_create_updates_resources`. Run `spm update` after a change.
+
+## @expo/log-box build phases
+
+When `@expo/log-box` is autolinked and `EXPO_UNSTABLE_LOG_BOX` is on, the plugin
+adds the app target build phase "Prepare ExpoLogBox Resources", as
+`ExpoLogBox.podspec` does. In Debug builds, it copies
+`dist/ExpoLogBox.bundle` into the app's resources. When the package holds
+`.bundle-on-demand`, as in the Expo repository, the plugin first adds "Build
+ExpoLogBox Bundle", which runs `scripts/build-bundle.mjs`. Both phases run
+before the app's sources compile, on every build. They find `@expo/log-box`
+through `expo` at build time, so they cannot declare the podspec's input and
+output files. A change to `EXPO_UNSTABLE_LOG_BOX` needs `spm update`. Until
+then, an app without `ExpoLogBox.bundle` shows the React Native red box and
+logs this step.
+
+The log-box Swift sources compile in every SwiftPM build, also when
+`EXPO_UNSTABLE_LOG_BOX` is off, because a Swift `#if` cannot read the generated
+constant. Only the C macro turns the red box swap on.
 
 ## Unsupported modules
 
